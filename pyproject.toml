@@ -1,0 +1,23 @@
+[project]
+name = "slurpee"
+version = "0.1.0"
+description = "Slurp audio from YouTube or files: transcribe, MIDI, separate, dereverb, de-echo, analyze"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "scipy",
+    "soundfile",
+    "yt-dlp",
+    "nara-wpe",
+]
+
+[project.scripts]
+slurpee = "slurpee.cli:main"
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
