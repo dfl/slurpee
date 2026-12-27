@@ -8,7 +8,7 @@ dependencies = [
     "numpy",
     "scipy",
     "soundfile",
-    "yt-dlp",
+    "yt-dlp[default,deno]",
     "nara-wpe",
     "imageio-ffmpeg",
 ]

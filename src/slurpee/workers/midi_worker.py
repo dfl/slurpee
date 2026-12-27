@@ -1,4 +1,6 @@
 """Runs in the 'music' env. usage: midi_worker.py in.wav out_dir min_velocity min_dur"""
+import contextlib
+import io
 import sys
 from pathlib import Path
 
@@ -7,7 +9,8 @@ from basic_pitch.inference import predict
 
 src, out_dir, min_vel, min_dur = sys.argv[1], Path(sys.argv[2]), int(sys.argv[3]), float(sys.argv[4])
 out_dir.mkdir(parents=True, exist_ok=True)
-_, pm, events = predict(src)
+with contextlib.redirect_stdout(io.StringIO()):
+    _, pm, events = predict(src)
 pm.write(str(out_dir / "raw.mid"))
 with open(out_dir / "notes.csv", "w") as f:
     f.write("start,end,pitch,velocity\n")

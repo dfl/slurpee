@@ -9,7 +9,7 @@ def real_cepstrum(x):
     return np.fft.irfft(np.log(spec + 1e-12), n=n)
 
 
-def detect_echo(x, sr, min_delay=0.02, max_delay=1.0, threshold=10.0):
+def detect_echo(x, sr, min_delay=0.02, max_delay=1.0, threshold=10.0, min_gain=0.1):
     """Return (delay_samples, gain) of the strongest discrete echo, or None.
 
     An echo x = s + a*s[n-d] adds a peak of height a/2 at quefrency d in the real cepstrum.
@@ -19,9 +19,11 @@ def detect_echo(x, sr, min_delay=0.02, max_delay=1.0, threshold=10.0):
     region = c[lo:hi]
     k = int(np.argmax(region))
     floor = np.median(np.abs(region - np.median(region))) * 1.4826
-    if region[k] < threshold * floor:
+    gain = float(2.0 * region[k])
+    at_edge = k < 2 or k > len(region) - 3
+    if at_edge or gain < min_gain or region[k] < threshold * floor:
         return None
-    return lo + k, float(2.0 * region[k])
+    return lo + k, gain
 
 
 def remove_echo(x, delay, gain):

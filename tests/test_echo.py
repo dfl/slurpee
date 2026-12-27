@@ -28,3 +28,13 @@ def test_remove_echo_recovers_source():
     y = remove_echo(x, delay=4000, gain=0.5)
     err = np.sum((y - s) ** 2) / np.sum(s**2)
     assert err < 1e-6
+
+
+def test_detect_echo_ignores_faint_echo():
+    _, x = make_echo(delay=4000, gain=0.02)
+    assert detect_echo(x, sr=16000) is None
+
+
+def test_detect_echo_ignores_peak_at_search_edge():
+    _, x = make_echo(delay=320, gain=0.5)
+    assert detect_echo(x, sr=16000, min_delay=0.02) is None
