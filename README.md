@@ -14,7 +14,7 @@ Slurp audio from YouTube (or any yt-dlp site) or a local file, then:
 Needs [uv](https://docs.astral.sh/uv/). ffmpeg is used from PATH if present, otherwise a bundled static build.
 
 ```sh
-uv tool install /path/to/slurpee      # or: uv tool install git+<repo url>
+uv tool install git+https://github.com/dfl/slurpee
 slurpee doctor
 ```
 
@@ -95,3 +95,7 @@ analysis.json
 uv sync
 uv run pytest
 ```
+
+## License
+
+MIT. Backends keep their own licenses (SAM-Audio and YourMT3 weights have their own terms).

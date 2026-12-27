@@ -3,6 +3,7 @@ name = "slurpee"
 version = "0.1.0"
 description = "Slurp audio from YouTube or files: transcribe, MIDI, separate, dereverb, de-echo, analyze"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.11"
 dependencies = [
     "numpy",
