@@ -10,6 +10,7 @@ dependencies = [
     "soundfile",
     "yt-dlp",
     "nara-wpe",
+    "imageio-ffmpeg",
 ]
 
 [project.scripts]
