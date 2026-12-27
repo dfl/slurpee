@@ -3,10 +3,10 @@
 Slurp audio from YouTube (or any yt-dlp site) or a local file, then:
 
 - transcribe speech (faster-whisper, with VAD and repeat-loop removal)
-- extract MIDI (Spotify basic-pitch), raw and filtered
+- extract MIDI: Spotify basic-pitch (fast, raw + filtered) or YourMT3+ (multi-instrument + drums)
 - analyze tuning, key/mode, tempo, pitch classes, bass
-- remove a discrete echo/delay (cepstrum detect + inverse comb)
-- dereverberate (WPE)
+- remove echo/delay: cepstrum detect + inverse comb, or UVR de-echo models
+- dereverberate: WPE (DSP), or neural MelBand/BS-Roformer and UVR models via audio-separator
 - separate any sound by text prompt (Meta SAM-Audio), e.g. `"harp"`, `"speech"`
 
 ## Install
@@ -27,6 +27,8 @@ dependencies never clash:
 | `whisper` | transcribe | faster-whisper |
 | `music` | `--midi`, `--analyze` | basic-pitch (onnx), librosa, pretty_midi |
 | `sam` | `--separate` | sam-audio (torch, several GB) |
+| `separator` | `--dereverb roformer` etc, `--deecho uvr` | audio-separator (models cached in `~/.cache/slurpee/models`) |
+| `yourmt3` | `--midi-engine yourmt3` | torch, lightning; code + 536 MB checkpoint from HF Space `mimbres/YourMT3` (or set `SLURPEE_YOURMT3_DIR` to an existing clone) |
 
 Pre-install with `slurpee setup` (all) or `slurpee setup music whisper`.
 
@@ -37,7 +39,24 @@ slurpee "https://www.youtube.com/watch?v=lXJaRmZCmi4"
 slurpee song.mp3 --no-transcribe --separate "harp"
 slurpee lecture.m4a --no-midi --no-analyze --lang en
 slurpee live.wav --deecho --dereverb
+slurpee band.mp3 --dereverb roformer --midi-engine yourmt3
 ```
+
+Engines:
+
+| flag | value | what |
+|---|---|---|
+| `--dereverb` | `wpe` (default) | DSP linear prediction, no model; mild |
+| | `roformer` | MelBand Roformer de-reverb (anvuew), strongest |
+| | `roformer-gentle` | same, less aggressive |
+| | `roformer-echo` | MelBand Roformer de-reverb + echo (Sucial v2) |
+| | `uvr` | UVR-DeEcho-DeReverb (VR arch, fast) |
+| `--deecho` | `cepstrum` (default) | one discrete echo, exact inverse |
+| | `uvr`, `uvr-aggressive` | UVR de-echo models |
+| `--midi-engine` | `basic-pitch` (default), `yourmt3` | |
+
+Any other audio-separator model file name also works for `--dereverb`/`--deecho`
+(list: `~/.cache/slurpee/envs/separator/bin/audio-separator --list_models`).
 
 Processing chain for the music steps: `source -> deecho -> dereverb -> separate -> midi/analyze`.
 Transcription always uses the untouched source.
@@ -49,7 +68,8 @@ REPORT.md          summary: key/mode, tuning, tempo, steps run
 source.wav         original audio (source.url has the link + title)
 transcript.txt / .srt / .json
 deecho.wav  dereverb.wav  stems/<prompt>.wav  stems/not-<prompt>.wav
-midi/raw.mid  midi/clean.mid  midi/notes.csv
+midi/raw.mid  midi/clean.mid  midi/notes.csv     (basic-pitch)
+midi/yourmt3.mid  midi/notes.csv                  (yourmt3; notes.csv has program + is_drum)
 analysis.json
 ```
 
