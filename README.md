@@ -1,101 +1,172 @@
 # slurpee
 
-Slurp audio from YouTube (or any yt-dlp site) or a local file, then:
+**Slurp the audio out of a YouTube video (or any file) and find out what's in it.**
 
-- transcribe speech (faster-whisper, with VAD and repeat-loop removal)
-- extract MIDI: Spotify basic-pitch (fast, raw + filtered) or YourMT3+ (multi-instrument + drums)
-- analyze tuning, key/mode, tempo, pitch classes, bass
-- remove echo/delay: cepstrum detect + inverse comb, or UVR de-echo models
-- dereverberate: WPE (DSP), or neural MelBand/BS-Roformer and UVR models via audio-separator
-- separate any sound by text prompt (Meta SAM-Audio), e.g. `"harp"`, `"speech"`
+One command downloads the audio, transcribes the speech, turns the music into MIDI,
+works out the key and mode, and can strip echo and reverb or pull out a single
+instrument by name.
+
+```sh
+slurpee "https://www.youtube.com/watch?v=lXJaRmZCmi4"
+```
+
+That gives you a folder with the transcript, MIDI files, and a `REPORT.md`:
+
+```markdown
+## Analysis
+
+- Key/mode: **G Mixolydian** (notes of C major; out-of-scale weight 0.032)
+- Tuning: A4 = 439.75 Hz (-1.0 cents)
+- Tempo estimate: 103.4 BPM
+- Pitch classes: G 1.0, D 0.781, F 0.673, A 0.515, C 0.294, B 0.245, E 0.219, ...
+- Bass: G 1.0, F 0.651, A 0.335, B 0.171, E 0.108
+```
+
+## Features
+
+| | What | Powered by |
+|---|---|---|
+| Fetch | YouTube and [~1800 other sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md), or any local audio/video file | yt-dlp, ffmpeg |
+| Transcribe | Timestamped `.txt` / `.srt` / `.json`, with voice detection and removal of Whisper's repeat loops | faster-whisper (large-v3-turbo) |
+| MIDI | Single-instrument (fast) or multi-instrument with drums | basic-pitch, YourMT3+ |
+| Analyze | Key and mode (all 7 modes), tuning (A4 in Hz), tempo, pitch-class and bass profiles | librosa |
+| De-echo | Exact removal of one discrete echo, or neural de-echo | cepstrum + inverse comb, UVR |
+| Dereverb | DSP or neural reverb removal | WPE, MelBand/BS-Roformer, UVR |
+| Separate | Pull out any sound by describing it: `"harp"`, `"crowd noise"`, `"speech"` | Meta SAM-Audio |
 
 ## Install
 
-Needs [uv](https://docs.astral.sh/uv/). ffmpeg is used from PATH if present, otherwise a bundled static build.
+You need [uv](https://docs.astral.sh/uv/). That's it.
 
 ```sh
 uv tool install git+https://github.com/dfl/slurpee
 slurpee doctor
 ```
 
-Heavy backends install themselves on first use into separate uv venvs under
-`~/.cache/slurpee/envs/` (override with `SLURPEE_HOME`), so their pinned
-dependencies never clash:
+The heavy tools are not installed up front. Each one installs itself the first time
+you use it (see [How it works](#how-it-works)), so a plain transcription never pulls in
+PyTorch. ffmpeg is used from your PATH if present, otherwise a bundled build.
 
-| env | used by | packages |
-|---|---|---|
-| `whisper` | transcribe | faster-whisper |
-| `music` | `--midi`, `--analyze` | basic-pitch (onnx), librosa, pretty_midi |
-| `sam` | `--separate` | sam-audio (torch, several GB) |
-| `separator` | `--dereverb roformer` etc, `--deecho uvr` | audio-separator (models cached in `~/.cache/slurpee/models`) |
-| `yourmt3` | `--midi-engine yourmt3` | torch, lightning; code + 536 MB checkpoint from HF Space `mimbres/YourMT3` (or set `SLURPEE_YOURMT3_DIR` to an existing clone) |
-
-Pre-install with `slurpee setup` (all) or `slurpee setup music whisper`.
-
-## Use
+## Usage
 
 ```sh
-slurpee "https://www.youtube.com/watch?v=lXJaRmZCmi4"
-slurpee song.mp3 --no-transcribe --separate "harp"
+# default: transcript + MIDI + analysis
+slurpee "https://youtu.be/VIDEO_ID"
+
+# a lecture: just the words
 slurpee lecture.m4a --no-midi --no-analyze --lang en
-slurpee live.wav --deecho --dereverb
-slurpee band.mp3 --dereverb roformer --midi-engine yourmt3
+
+# isolate the harp, then turn only the harp into MIDI
+slurpee song.mp3 --no-transcribe --separate "harp"
+
+# a reverberant live recording with a band
+slurpee live.mp3 --deecho --dereverb roformer --midi-engine yourmt3
 ```
 
-Engines:
+Run `slurpee run --help` for every option.
 
-| flag | value | what |
+### Processing chain
+
+```
+source --+--> transcribe              (always from the untouched source)
+         |
+         +--> deecho --> dereverb --> separate --> MIDI --> analyze
+              (each step optional; MIDI and analysis use the last output)
+```
+
+### Engines
+
+| Flag | Value | Notes |
 |---|---|---|
-| `--dereverb` | `wpe` (default) | DSP linear prediction, no model; mild |
+| `--midi-engine` | `basic-pitch` *(default)* | Fast, any pitched instrument, writes `raw.mid` and a filtered `clean.mid` |
+| | `yourmt3` | Multi-instrument with GM programs and drums; slower, 536 MB model |
+| `--dereverb` | `wpe` *(default)* | DSP, no model. Mild; works best on stereo |
 | | `roformer` | MelBand Roformer de-reverb (anvuew), strongest |
-| | `roformer-gentle` | same, less aggressive |
-| | `roformer-echo` | MelBand Roformer de-reverb + echo (Sucial v2) |
-| | `uvr` | UVR-DeEcho-DeReverb (VR arch, fast) |
-| `--deecho` | `cepstrum` (default) | one discrete echo, exact inverse |
+| | `roformer-gentle` | Same, less aggressive |
+| | `roformer-echo` | Removes reverb and echo together (Sucial v2) |
+| | `uvr` | UVR-DeEcho-DeReverb, fast |
+| `--deecho` | `cepstrum` *(default)* | One discrete echo (20 ms to 1 s); skips quietly if none is found |
 | | `uvr`, `uvr-aggressive` | UVR de-echo models |
-| `--midi-engine` | `basic-pitch` (default), `yourmt3` | |
 
-Any other audio-separator model file name also works for `--dereverb`/`--deecho`
-(list: `~/.cache/slurpee/envs/separator/bin/audio-separator --list_models`).
+`--dereverb` and `--deecho` also accept any
+[audio-separator](https://github.com/nomadkaraoke/python-audio-separator) model file name.
 
-Processing chain for the music steps: `source -> deecho -> dereverb -> separate -> midi/analyze`.
-Transcription always uses the untouched source.
+## Output
 
-Output in `./slurped/<title-slug>/` (change with `-o`):
+Everything for one source lands in `./slurped/<title>/` (change the root with `-o`):
 
 ```
-REPORT.md          summary: key/mode, tuning, tempo, steps run
-source.wav         original audio (source.url has the link + title)
-transcript.txt / .srt / .json
-deecho.wav  dereverb.wav  stems/<prompt>.wav  stems/not-<prompt>.wav
-midi/raw.mid  midi/clean.mid  midi/notes.csv     (basic-pitch)
-midi/yourmt3.mid  midi/notes.csv                  (yourmt3; notes.csv has program + is_drum)
-analysis.json
+REPORT.md              key/mode, tuning, tempo, which steps ran
+source.wav             the original audio
+source.url             link and title (for URLs)
+transcript.txt         plain text
+transcript.srt         subtitles
+transcript.json        segments with start/end times
+deecho.wav             only if --deecho ran
+dereverb.wav           only if --dereverb ran
+stems/harp.wav         only if --separate ran (plus stems/not-harp.wav)
+midi/clean.mid         basic-pitch, speech blips filtered out
+midi/raw.mid           basic-pitch, everything
+midi/yourmt3.mid       YourMT3 (multi-track)
+midi/notes.csv         start, end, pitch, velocity (+ program, is_drum for YourMT3)
+analysis.json          full analysis, including the top notes per 30 s section
 ```
+
+## How it works
+
+slurpee itself is small: yt-dlp, numpy/scipy and the DSP code (cepstral echo
+removal, WPE). Every heavy backend lives in **its own uv virtual environment** under
+`~/.cache/slurpee/envs/`, built the first time it is needed and rebuilt automatically
+if its package list changes. The main process calls a small worker script inside that
+environment. This keeps incompatible pins (basic-pitch wants old setuptools, YourMT3
+wants an exact transformers version, SAM-Audio wants a recent torch) from colliding.
+
+| Env | Used by | Contents |
+|---|---|---|
+| `whisper` | transcription | faster-whisper |
+| `music` | basic-pitch MIDI, analysis | basic-pitch (ONNX), librosa, pretty_midi |
+| `separator` | `--dereverb` / `--deecho` models | audio-separator; models cached in `~/.cache/slurpee/models` |
+| `yourmt3` | `--midi-engine yourmt3` | torch, lightning; code + checkpoint from the HF Space `mimbres/YourMT3` |
+| `sam` | `--separate` | SAM-Audio (several GB) |
+
+```sh
+slurpee setup                 # pre-install every backend
+slurpee setup whisper music   # or just some
+slurpee doctor                # what's installed, where
+```
+
+Set `SLURPEE_HOME` to keep envs and models somewhere other than `~/.cache/slurpee`.
+Set `SLURPEE_YOURMT3_DIR` to reuse an existing YourMT3 clone instead of downloading.
 
 ## Notes and limits
 
-- SAM-Audio weights are gated: accept the license at
-  https://huggingface.co/facebook/sam-audio-large, then log in once with
-  `~/.cache/slurpee/envs/sam/bin/hf auth login` (after `slurpee setup sam`).
-- WPE removes the linearly predictable late tail (about 6 to 9 dB on comb-style
-  reverb in tests). It does little on short or diffuse rooms, and it works better on
-  stereo than on mono.
-- `--deecho` handles one discrete echo (slapback / single delay tap, 20 ms to 1 s).
-  It skips quietly when the cepstral peak is not clear.
-- basic-pitch merges ringing notes and can mark speech as notes. `clean.mid` drops
-  notes below velocity 40 or shorter than 80 ms (`--min-velocity`, `--min-dur`).
-- The mode guess picks the best-fitting 7-note collection, then the tonic by
-  pitch-class plus bass weight. Check `out_of_scale_weight` in the report: higher
-  values mean the music is chromatic or speech-heavy.
+- **SAM-Audio is gated.** Accept the license at
+  [facebook/sam-audio-large](https://huggingface.co/facebook/sam-audio-large), run
+  `slurpee setup sam`, then log in once with `~/.cache/slurpee/envs/sam/bin/hf auth login`.
+- **WPE is mild.** In tests it removes 6 to 9 dB of a predictable reverb tail and
+  little of a long, diffuse room. Use `--dereverb roformer` for real cleanup.
+- **Dry recordings stay dry.** On an outdoor recording the roformer model removed a
+  layer 68 dB below the signal, which is correct: there was nothing to take out.
+- **basic-pitch hears speech as notes.** `clean.mid` drops notes under velocity 40
+  or shorter than 80 ms (`--min-velocity`, `--min-dur`). Separate the instrument
+  first for the cleanest MIDI.
+- **The mode guess** picks the best-fitting 7-note scale, then the tonic by note and
+  bass weight. A high `out_of_scale_weight` means chromatic music or lots of talking.
+- audio-separator models return 44.1 kHz audio whatever the input rate.
 
-## Develop
+## Development
 
 ```sh
+git clone https://github.com/dfl/slurpee && cd slurpee
 uv sync
 uv run pytest
 ```
 
+The core DSP (echo detection and removal, WPE, transcript cleanup) is covered by
+tests on synthetic signals. Backend workers live in `src/slurpee/workers/` and run
+only inside their own envs, so they import nothing from slurpee.
+
 ## License
 
-MIT. Backends keep their own licenses (SAM-Audio and YourMT3 weights have their own terms).
+MIT. The backends and their model weights have their own licenses; SAM-Audio and
+YourMT3 weights in particular come with their own terms.
