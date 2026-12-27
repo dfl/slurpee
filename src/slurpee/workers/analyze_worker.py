@@ -34,6 +34,8 @@ if len(sys.argv) > 3:
     notes = np.genfromtxt(sys.argv[3], delimiter=",", names=True)
     pc_midi, bass_midi = np.zeros(12), np.zeros(12)
     for n in np.atleast_1d(notes):
+        if "is_drum" in notes.dtype.names and n["is_drum"]:
+            continue
         w = (n["end"] - n["start"]) * n["velocity"]
         pc_midi[int(n["pitch"]) % 12] += w
         if n["pitch"] < 60:

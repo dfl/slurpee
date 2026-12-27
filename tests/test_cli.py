@@ -6,7 +6,7 @@ def test_bare_source_means_run_with_default_steps():
     assert a.cmd == "run"
     assert a.src == "https://youtu.be/lXJaRmZCmi4"
     assert (a.transcribe, a.midi, a.analyze) == (True, True, True)
-    assert (a.dereverb, a.deecho, a.separate) == (False, False, None)
+    assert (a.dereverb, a.deecho, a.separate) == (None, None, None)
 
 
 def test_flags_toggle_steps():
@@ -19,3 +19,10 @@ def test_flags_toggle_steps():
 def test_setup_lists_envs():
     a = parse(["setup", "music", "whisper"])
     assert a.cmd == "setup" and a.envs == ["music", "whisper"]
+
+
+def test_engine_defaults_and_choices():
+    a = parse(["song.mp3", "--dereverb", "--deecho"])
+    assert (a.dereverb, a.deecho, a.midi_engine) == ("wpe", "cepstrum", "basic-pitch")
+    a = parse(["song.mp3", "--dereverb", "roformer", "--deecho", "uvr", "--midi-engine", "yourmt3"])
+    assert (a.dereverb, a.deecho, a.midi_engine) == ("roformer", "uvr", "yourmt3")

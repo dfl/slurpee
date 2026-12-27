@@ -18,6 +18,25 @@ ENVS = {
         "python": "3.11",
         "packages": ["sam_audio @ git+https://github.com/facebookresearch/sam-audio", "soundfile"],
     },
+    "separator": {"python": "3.11", "packages": ["audio-separator[cpu]"]},
+    "yourmt3": {
+        "python": "3.11",
+        "packages": [
+            "torch",
+            "torchaudio",
+            "lightning>=2.2.1",
+            "transformers==4.45.1",
+            "numpy==1.26.4",
+            "einops",
+            "deprecated",
+            "librosa",
+            "mido",
+            "mir_eval",
+            "wandb",
+            "soundfile",
+            "huggingface_hub",
+        ],
+    },
 }
 
 WORKERS = Path(__file__).parent / "workers"
@@ -61,7 +80,10 @@ def ensure_env(name):
     return _python(name)
 
 
-def run_worker(env, worker, *args):
-    """Run workers/<worker>.py inside backend env `env` in isolated mode."""
+def run_worker(env, worker, *args, capture=False):
+    """Run workers/<worker>.py inside backend env `env` in isolated mode. capture=True returns stdout lines."""
     py = ensure_env(env)
-    subprocess.run([str(py), "-I", str(WORKERS / f"{worker}.py"), *map(str, args)], check=True)
+    cmd = [str(py), "-I", str(WORKERS / f"{worker}.py"), *map(str, args)]
+    if capture:
+        return subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True).stdout.splitlines()
+    subprocess.run(cmd, check=True)

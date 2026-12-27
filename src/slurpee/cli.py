@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -24,8 +25,12 @@ def parse(argv):
     r.add_argument("--transcribe", action=argparse.BooleanOptionalAction, default=True, help="whisper transcript")
     r.add_argument("--midi", action=argparse.BooleanOptionalAction, default=True, help="basic-pitch MIDI")
     r.add_argument("--analyze", action=argparse.BooleanOptionalAction, default=True, help="tuning/key/mode/tempo")
-    r.add_argument("--deecho", action="store_true", help="detect and remove a discrete echo/delay")
-    r.add_argument("--dereverb", action="store_true", help="WPE dereverberation")
+    r.add_argument("--midi-engine", choices=["basic-pitch", "yourmt3"], default="basic-pitch",
+                   help="basic-pitch (fast, one instrument) or yourmt3 (multi-instrument + drums, slower)")
+    r.add_argument("--deecho", nargs="?", const="cepstrum", metavar="ENGINE",
+                   help="cepstrum (default, single discrete echo), uvr, uvr-aggressive, or an audio-separator model file")
+    r.add_argument("--dereverb", nargs="?", const="wpe", metavar="ENGINE",
+                   help="wpe (default), roformer, roformer-gentle, roformer-echo, uvr, or an audio-separator model file")
     r.add_argument("--separate", metavar="PROMPT", help='SAM-Audio text-prompted separation, e.g. "harp"')
     r.add_argument("--whisper-model", default="large-v3-turbo")
     r.add_argument("--lang", default="auto", help="language code or auto")
@@ -53,6 +58,17 @@ def transcribe(wav, workdir, model, lang):
     (workdir / "transcript.txt").write_text("\n".join(s["text"].strip() for s in segs) + "\n")
     raw.unlink()
     log(f"transcript: {len(segs)} segments ({len(data['segments']) - len(segs)} repeated dropped)")
+
+
+def separator(wav, workdir, engine, kind):
+    from slurpee.separator import pick_dry, resolve_model
+
+    model = resolve_model(engine, kind)
+    log(f"{kind}: audio-separator {model}")
+    files = envs.run_worker("separator", "separator_worker", wav, model, workdir / kind, envs.home() / "models", capture=True)
+    out = workdir / f"{kind}.wav"
+    Path(pick_dry(files)).replace(out)
+    return out
 
 
 def deecho(wav, workdir):
@@ -124,16 +140,26 @@ def run(a):
         transcribe(src_wav, workdir, a.whisper_model, a.lang)
         info["transcript"] = "transcript.txt / .srt / .json"
     music = src_wav
-    if a.deecho:
+    if a.deecho == "cepstrum":
         music, echo = deecho(music, workdir)
         info["deecho"] = echo or "no echo found"
-    if a.dereverb:
+    elif a.deecho:
+        music = separator(music, workdir, a.deecho, "deecho")
+        info["deecho"] = f"{music.name} ({a.deecho})"
+    if a.dereverb == "wpe":
         music = dereverb(music, workdir)
-        info["dereverb"] = music.name
+        info["dereverb"] = f"{music.name} (wpe)"
+    elif a.dereverb:
+        music = separator(music, workdir, a.dereverb, "dereverb")
+        info["dereverb"] = f"{music.name} ({a.dereverb})"
     if a.separate:
         music = separate(music, workdir, a.separate)
         info["separate"] = f"stems/{music.name}"
-    if a.midi:
+    if a.midi and a.midi_engine == "yourmt3":
+        repo = Path(os.environ.get("SLURPEE_YOURMT3_DIR", envs.home() / "src" / "YourMT3"))
+        envs.run_worker("yourmt3", "yourmt3_worker", music, workdir / "midi", repo)
+        info["midi"] = f"midi/yourmt3.mid (from {music.name})"
+    elif a.midi:
         envs.run_worker("music", "midi_worker", music, workdir / "midi", a.min_velocity, a.min_dur)
         info["midi"] = f"midi/raw.mid, midi/clean.mid (from {music.name})"
     if a.analyze:
