@@ -2,9 +2,10 @@
 
 **Slurp the audio out of a YouTube video (or any file) and find out what's in it.**
 
-One command downloads the audio (all of it, or just a time range), transcribes the speech, turns the music into MIDI,
-works out the key and mode, and can strip echo and reverb or pull out a single
-instrument by name.
+One command downloads the audio (all of it, or just a time range), transcribes the
+speech, turns the music into MIDI, works out the key and mode, and can strip echo and
+reverb, pull out a single instrument by name, or split a conversation into one track
+per voice.
 
 ```sh
 slurpee "https://www.youtube.com/watch?v=lXJaRmZCmi4"
@@ -33,6 +34,7 @@ That gives you a folder with the transcript, MIDI files, and a `REPORT.md`:
 | De-echo | Exact removal of one discrete echo, or neural de-echo | cepstrum + inverse comb, UVR |
 | Dereverb | DSP or neural reverb removal | WPE, MelBand/BS-Roformer, UVR |
 | Separate | Pull out any sound by describing it: `"harp"`, `"crowd noise"`, `"speech"` | Meta SAM-Audio |
+| Speakers | One track per voice, who-spoke-when, and speaker names in the transcript | pyannote speech separation |
 
 ## Install
 
@@ -64,16 +66,21 @@ slurpee live.mp3 --deecho --dereverb roformer --midi-engine yourmt3
 
 # just 1:23 to 2:45 of a video (only that part is downloaded)
 slurpee "https://youtu.be/VIDEO_ID" --start 1:23 --end 2:45
+
+# an interview: one track per voice, transcript labelled by speaker
+slurpee "https://youtu.be/VIDEO_ID" --start 10:00 --end 12:00 --speakers --no-midi --no-analyze
 ```
 
 `--start` and `--end` take seconds (`83.5`), `M:SS` or `H:MM:SS`; either one can be left out.
+`--speakers` detects how many people talk; `--speakers 3` tells it.
 
 Run `slurpee run --help` for every option.
 
 ### Processing chain
 
 ```
-source --+--> transcribe              (always from the untouched source)
+source --+--> transcribe              (from the untouched source, or with --speakers
+         |                           from each speaker's stem, merged by time)
          |
          +--> deecho --> dereverb --> separate --> MIDI --> analyze
               (each step optional; MIDI and analysis use the last output)
@@ -92,6 +99,9 @@ source --+--> transcribe              (always from the untouched source)
 | | `uvr` | UVR-DeEcho-DeReverb, fast |
 | `--deecho` | `cepstrum` *(default)* | One discrete echo (20 ms to 1 s); skips quietly if none is found |
 | | `uvr`, `uvr-aggressive` | UVR de-echo models |
+| `--overlaps` | `auto` *(default)* | With `--speakers`: tests both separators on a clip cut from the recording and splits overlapping speech with the better one |
+| | `pyannote` | Skips the test and SepFormer |
+| | `sepformer` | Always SepFormer (speechbrain, Libri2Mix): best on dry recordings, poor with room reverb |
 
 `--dereverb` and `--deecho` also accept any
 [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) model file name.
@@ -111,6 +121,8 @@ transcript.json        segments with start/end times
 deecho.wav             only if --deecho ran
 dereverb.wav           only if --dereverb ran
 stems/harp.wav         only if --separate ran (plus stems/not-harp.wav)
+stems/speaker1.wav     only if --speakers ran: one file per voice (source sample rate and channels), in order of first appearance
+speakers.json          who spoke when: [{start, end, speaker}]
 midi/clean.mid         basic-pitch, checked against the audio (see Notes and limits)
 midi/clean_dropped.csv notes removed from clean.mid, with the reason
 midi/raw.mid           basic-pitch, everything
@@ -135,6 +147,7 @@ wants an exact transformers version, SAM-Audio wants a recent torch) from collid
 | `separator` | `--dereverb` / `--deecho` models | audio-separator; models cached in `~/.cache/slurpee/models` |
 | `yourmt3` | `--midi-engine yourmt3` | torch, lightning; code + checkpoint from the HF Space `mimbres/YourMT3` |
 | `sam` | `--separate` | SAM-Audio (several GB) |
+| `speakers` | `--speakers` | pyannote.audio 4 with separation extras, speechbrain (SepFormer) |
 
 ```sh
 slurpee setup                 # pre-install every backend
@@ -147,13 +160,31 @@ Set `SLURPEE_YOURMT3_DIR` to reuse an existing YourMT3 clone instead of download
 
 ## Notes and limits
 
-- **SAM-Audio is gated.** Accept the license at
-  [facebook/sam-audio-large](https://huggingface.co/facebook/sam-audio-large), run
-  `slurpee setup sam`, then log in once with `~/.cache/slurpee/envs/sam/bin/hf auth login`.
-- **WPE is mild.** In tests it removes 6 to 9 dB of a predictable reverb tail and
-  little of a long, diffuse room. Use `--dereverb roformer` for real cleanup.
-- **Dry recordings stay dry.** On an outdoor recording the roformer model removed a
-  layer 68 dB below the signal, which is correct: there was nothing to take out.
+- **Two features need a free Hugging Face account.** Their models are gated: you accept
+  a license on each model page once, while logged in.
+
+  | Feature | Accept the license at |
+  |---|---|
+  | `--separate` | [facebook/sam-audio-large](https://huggingface.co/facebook/sam-audio-large) |
+  | `--speakers` | [pyannote/speech-separation-ami-1.0](https://huggingface.co/pyannote/speech-separation-ami-1.0) and [pyannote/separation-ami-1.0](https://huggingface.co/pyannote/separation-ami-1.0) |
+
+  Log in once with `uvx --from huggingface_hub hf auth login` (a read token is enough;
+  all backends share it). slurpee checks the login and every license before loading a
+  model, and if one is missing it stops and prints the page to open.
+- **`--speakers` keeps the original audio wherever one person talks**: each track is the
+  source cut at that speaker's turns, at the source's sample rate and channels. Where
+  voices overlap, the original is split between the speakers with masks from a
+  separator, so some of the other voice remains there. With `--overlaps auto` slurpee
+  mixes two speakers' solo speech from the recording, runs pyannote and SepFormer on it,
+  and uses SepFormer only if it is clearly better (dry recordings); it needs a few
+  seconds of solo speech from two speakers, otherwise it stays with pyannote. A speaker who starts talking over
+  someone else is often detected late, so their turn is extended back up to 1 s over the
+  other speaker (skipped where the separation shows no second voice). Strong room reverb
+  can confuse the turns.
+- **With `--speakers`, each speaker's track is transcribed separately**, so words spoken
+  over someone else are kept. This runs Whisper once per speaker.
+- **WPE is mild.** It shortens a predictable reverb tail but does little to a long,
+  diffuse room. Use `--dereverb roformer` for real cleanup.
 - **basic-pitch hears speech as notes.** `clean.mid` drops notes under velocity 40
   or shorter than 80 ms (`--min-velocity`, `--min-dur`). Separate the instrument
   first for the cleanest MIDI.
@@ -161,9 +192,8 @@ Set `SLURPEE_YOURMT3_DIR` to reuse an existing YourMT3 clone instead of download
   least 6 dB louder at its onset. A repeat of a string that is still ringing is
   merged into the earlier note, a note with no attack is dropped, and so is an
   octave (or 12th, 2 octaves, 17th) above a louder, longer note struck at the same
-  moment. On a 2-minute harp clip this took 413 notes to 248. Of the notes it keeps,
-  98% match a hand-checked transcription of the same clip. It does not catch speech that happens to
-  rise at a note's pitch, or out-of-key notes.
+  moment. It does not catch speech that happens to rise at a note's pitch, or
+  out-of-key notes.
 - **The mode guess** picks the best-fitting 7-note scale, then the tonic by note and
   bass weight. A high `out_of_scale_weight` means chromatic music or lots of talking.
 - audio-separator models return 44.1 kHz audio whatever the input rate.

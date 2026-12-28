@@ -33,3 +33,15 @@ def test_range_flags_parse_clock_times():
     assert (a.start, a.end) == (83, 165)
     a = parse(["song.mp3"])
     assert (a.start, a.end) == (None, None)
+
+
+def test_speakers_flag_takes_optional_count():
+    assert parse(["song.mp3"]).speakers is None
+    assert parse(["song.mp3", "--speakers"]).speakers == 0
+    assert parse(["song.mp3", "--speakers", "3"]).speakers == 3
+
+
+def test_overlaps_flag_defaults_to_calibration_and_can_skip_it():
+    assert parse(["song.mp3", "--speakers"]).overlaps == "auto"
+    assert parse(["song.mp3", "--speakers", "--overlaps", "pyannote"]).overlaps == "pyannote"
+    assert parse(["song.mp3", "--speakers", "--overlaps", "sepformer"]).overlaps == "sepformer"

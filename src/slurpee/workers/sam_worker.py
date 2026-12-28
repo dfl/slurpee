@@ -1,14 +1,19 @@
 """Runs in the 'sam' env (Meta SAM-Audio, text-prompted separation).
 usage: sam_worker.py in.wav "description" target.wav residual.wav [model_id]"""
 import sys
+from pathlib import Path
 
-import soundfile as sf
-import torch
-import torchaudio
-from sam_audio import SAMAudio, SAMAudioProcessor
+sys.path.insert(0, str(Path(__file__).parent))
+from hf_access import require  # noqa: E402
 
 src, description, target_path, residual_path = sys.argv[1:5]
 model_id = sys.argv[5] if len(sys.argv) > 5 else "facebook/sam-audio-large"
+require([model_id])
+
+import soundfile as sf  # noqa: E402
+import torch  # noqa: E402
+import torchaudio  # noqa: E402
+from sam_audio import SAMAudio, SAMAudioProcessor  # noqa: E402
 device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
 model = SAMAudio.from_pretrained(model_id).eval().to(device)
 processor = SAMAudioProcessor.from_pretrained(model_id)

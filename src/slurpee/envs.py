@@ -18,6 +18,7 @@ ENVS = {
         "python": "3.11",
         "packages": ["sam_audio @ git+https://github.com/facebookresearch/sam-audio", "soundfile"],
     },
+    "speakers": {"python": "3.11", "packages": ["pyannote.audio[separation]>=4,<5", "speechbrain", "soundfile"]},
     "separator": {"python": "3.11", "packages": ["audio-separator[cpu]"]},
     "yourmt3": {
         "python": "3.11",
@@ -84,6 +85,7 @@ def run_worker(env, worker, *args, capture=False):
     """Run workers/<worker>.py inside backend env `env` in isolated mode. capture=True returns stdout lines."""
     py = ensure_env(env)
     cmd = [str(py), "-I", str(WORKERS / f"{worker}.py"), *map(str, args)]
-    if capture:
-        return subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True).stdout.splitlines()
-    subprocess.run(cmd, check=True)
+    done = subprocess.run(cmd, stdout=subprocess.PIPE if capture else None, text=True)
+    if done.returncode:
+        sys.exit(f"slurpee: {worker} stopped (exit {done.returncode}), see the messages above")
+    return done.stdout.splitlines() if capture else None

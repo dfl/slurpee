@@ -34,8 +34,29 @@ def srt_time(t):
 def to_srt(segments):
     lines = []
     for i, s in enumerate(segments, 1):
-        lines += [str(i), f"{srt_time(s['start'])} --> {srt_time(s['end'])}", s["text"].strip(), ""]
+        tag = f"[{s['speaker']}] " if s.get("speaker") else ""
+        lines += [str(i), f"{srt_time(s['start'])} --> {srt_time(s['end'])}", tag + s["text"].strip(), ""]
     return "\n".join(lines)
+
+
+def to_txt(segments):
+    return "".join((f"{s['speaker']}: " if s.get("speaker") else "") + s["text"].strip() + "\n" for s in segments)
+
+
+def _overlap(seg, turns):
+    return sum(max(0.0, min(seg["end"], t["end"]) - max(seg["start"], t["start"])) for t in turns)
+
+
+def merge_speaker_transcripts(per_speaker, turns, min_own=0.5):
+    """Combine transcripts of each speaker's stem. A segment is kept only if at least `min_own` of it
+    falls inside that speaker's own turns; the rest is the other voices leaking into the stem."""
+    out = []
+    for name, segs in per_speaker.items():
+        own = [t for t in turns if t["speaker"] == name]
+        for seg in segs:
+            if _overlap(seg, own) >= min_own * max(seg["end"] - seg["start"], 1e-9):
+                out.append({**seg, "speaker": name})
+    return sorted(out, key=lambda seg: seg["start"])
 
 
 def parse_time(text):
