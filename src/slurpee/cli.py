@@ -8,7 +8,7 @@ import numpy as np
 import soundfile as sf
 
 from slurpee import envs
-from slurpee.text import collapse_repeats, to_srt
+from slurpee.text import collapse_repeats, parse_time, to_srt
 
 COMMANDS = {"run", "setup", "doctor"}
 
@@ -21,6 +21,8 @@ def parse(argv):
 
     r = sub.add_parser("run", help="fetch + process (default when given a URL or file)")
     r.add_argument("src", help="YouTube (any yt-dlp) URL or local audio/video file")
+    r.add_argument("--start", type=parse_time, metavar="TIME", help="start of the clip: seconds, M:SS or H:MM:SS")
+    r.add_argument("--end", type=parse_time, metavar="TIME", help="end of the clip: seconds, M:SS or H:MM:SS")
     r.add_argument("-o", "--out", default="slurped", help="output root (default: ./slurped)")
     r.add_argument("--transcribe", action=argparse.BooleanOptionalAction, default=True, help="whisper transcript")
     r.add_argument("--midi", action=argparse.BooleanOptionalAction, default=True, help="basic-pitch MIDI")
@@ -133,7 +135,7 @@ def report(workdir, info):
 def run(a):
     from slurpee.fetch import fetch
 
-    workdir, src_wav = fetch(a.src, a.out)
+    workdir, src_wav = fetch(a.src, a.out, a.start, a.end)
     log(f"fetched -> {src_wav}")
     info = {"source": src_wav.name}
     if a.transcribe:

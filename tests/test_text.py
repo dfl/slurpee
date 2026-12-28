@@ -16,3 +16,21 @@ def test_collapse_repeats_drops_hallucinated_loops():
 
 def test_slugify_strips_youtube_id_and_punctuation():
     assert slugify("The Magic Mixolydian Mode [lXJaRmZCmi4]") == "the-magic-mixolydian-mode"
+
+
+def test_parse_time_accepts_seconds_and_clock_forms():
+    from slurpee.text import parse_time
+
+    assert parse_time("83.5") == 83.5
+    assert parse_time("1:23") == 83
+    assert parse_time("1:02:03") == 3723
+    assert parse_time(None) is None
+
+
+def test_range_suffix_names_the_clip():
+    from slurpee.text import range_suffix
+
+    assert range_suffix(83, 165) == "1m23s-2m45s"
+    assert range_suffix(None, 90.5) == "0m00s-1m30s"
+    assert range_suffix(3723, None) == "1h02m03s-end"
+    assert range_suffix(None, None) == ""

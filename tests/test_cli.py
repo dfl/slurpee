@@ -26,3 +26,10 @@ def test_engine_defaults_and_choices():
     assert (a.dereverb, a.deecho, a.midi_engine) == ("wpe", "cepstrum", "basic-pitch")
     a = parse(["song.mp3", "--dereverb", "roformer", "--deecho", "uvr", "--midi-engine", "yourmt3"])
     assert (a.dereverb, a.deecho, a.midi_engine) == ("roformer", "uvr", "yourmt3")
+
+
+def test_range_flags_parse_clock_times():
+    a = parse(["https://youtu.be/lXJaRmZCmi4", "--start", "1:23", "--end", "2:45"])
+    assert (a.start, a.end) == (83, 165)
+    a = parse(["song.mp3"])
+    assert (a.start, a.end) == (None, None)

@@ -2,7 +2,7 @@
 
 **Slurp the audio out of a YouTube video (or any file) and find out what's in it.**
 
-One command downloads the audio, transcribes the speech, turns the music into MIDI,
+One command downloads the audio (all of it, or just a time range), transcribes the speech, turns the music into MIDI,
 works out the key and mode, and can strip echo and reverb or pull out a single
 instrument by name.
 
@@ -26,7 +26,7 @@ That gives you a folder with the transcript, MIDI files, and a `REPORT.md`:
 
 | | What | Powered by |
 |---|---|---|
-| Fetch | YouTube and [~1800 other sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md), or any local audio/video file | yt-dlp, ffmpeg |
+| Fetch | YouTube and [~1800 other sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md), or any local audio/video file; `--start`/`--end` downloads only that range | yt-dlp, ffmpeg |
 | Transcribe | Timestamped `.txt` / `.srt` / `.json`, with voice detection and removal of Whisper's repeat loops | faster-whisper (large-v3-turbo) |
 | MIDI | Single-instrument (fast) or multi-instrument with drums | basic-pitch, YourMT3+ |
 | Analyze | Key and mode (all 7 modes), tuning (A4 in Hz), tempo, pitch-class and bass profiles | librosa |
@@ -61,7 +61,12 @@ slurpee song.mp3 --no-transcribe --separate "harp"
 
 # a reverberant live recording with a band
 slurpee live.mp3 --deecho --dereverb roformer --midi-engine yourmt3
+
+# just 1:23 to 2:45 of a video (only that part is downloaded)
+slurpee "https://youtu.be/VIDEO_ID" --start 1:23 --end 2:45
 ```
+
+`--start` and `--end` take seconds (`83.5`), `M:SS` or `H:MM:SS`; either one can be left out.
 
 Run `slurpee run --help` for every option.
 
@@ -93,7 +98,8 @@ source --+--> transcribe              (always from the untouched source)
 
 ## Output
 
-Everything for one source lands in `./slurped/<title>/` (change the root with `-o`):
+Everything for one source lands in `./slurped/<title>/` (change the root with `-o`).
+A range gets its own folder, e.g. `./slurped/<title>-1m23s-2m45s/`.
 
 ```
 REPORT.md              key/mode, tuning, tempo, which steps ran

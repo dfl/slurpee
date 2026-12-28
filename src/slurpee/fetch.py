@@ -3,7 +3,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from slurpee.text import slugify
+from slurpee.text import range_suffix, slugify
 
 
 def ffmpeg():
@@ -19,8 +19,10 @@ def is_url(src):
     return src.startswith(("http://", "https://"))
 
 
-def to_wav(src, dst):
-    subprocess.run([ffmpeg(), "-loglevel", "error", "-y", "-i", str(src), "-vn", "-c:a", "pcm_s16le", str(dst)], check=True)
+def to_wav(src, dst, start=None, end=None):
+    trim = (["-ss", str(start)] if start else []) + (["-to", str(end)] if end is not None else [])
+    cmd = [ffmpeg(), "-loglevel", "error", "-y", "-i", str(src), *trim, "-vn", "-c:a", "pcm_s16le", str(dst)]
+    subprocess.run(cmd, check=True)
     return dst
 
 
@@ -35,9 +37,7 @@ def js_runtimes():
     return {}
 
 
-def _download(url, tmp):
-    import yt_dlp
-
+def ydl_opts(tmp, start=None, end=None):
     opts = {
         "js_runtimes": js_runtimes(),
         "format": "bestaudio/best",
@@ -47,25 +47,41 @@ def _download(url, tmp):
         "noprogress": True,
         "noplaylist": True,
     }
-    with yt_dlp.YoutubeDL(opts) as ydl:
+    if start is not None or end is not None:
+        from yt_dlp.utils import download_range_func
+
+        opts["download_ranges"] = download_range_func(None, [(start or 0, float("inf") if end is None else end)])
+        opts["force_keyframes_at_cuts"] = True
+    return opts
+
+
+def _download(url, tmp, start=None, end=None):
+    import yt_dlp
+
+    with yt_dlp.YoutubeDL(ydl_opts(tmp, start, end)) as ydl:
         info = ydl.extract_info(url, download=True)
         return Path(ydl.prepare_filename(info)), info
 
 
-def fetch(src, out_root):
-    """Get `src` (URL or file) into <out_root>/<slug>/source.wav. Returns (workdir, wav)."""
+def fetch(src, out_root, start=None, end=None):
+    """Get `src` (URL or file), cut to [start, end] seconds, into <out_root>/<slug>/source.wav. Returns (workdir, wav)."""
     out_root = Path(out_root)
+    suffix = range_suffix(start, end)
     if is_url(src):
         tmp = out_root / ".download"
         tmp.mkdir(parents=True, exist_ok=True)
-        path, info = _download(src, tmp)
-        workdir = out_root / slugify(info.get("title") or path.stem)
+        path, info = _download(src, tmp, start, end)
+        name = info.get("title") or path.stem
+        trim = (None, None)
     else:
         path, info = Path(src), None
-        workdir = out_root / slugify(path.stem)
+        name = path.stem
+        trim = (start, end)
+    workdir = out_root / "-".join(filter(None, [slugify(name), suffix]))
     workdir.mkdir(parents=True, exist_ok=True)
-    wav = to_wav(path, workdir / "source.wav")
+    wav = to_wav(path, workdir / "source.wav", *trim)
     if info:
-        (workdir / "source.url").write_text(f"{info.get('webpage_url', src)}\n{info.get('title', '')}\n")
+        lines = [info.get("webpage_url", src), info.get("title", ""), *filter(None, [suffix])]
+        (workdir / "source.url").write_text("\n".join(lines) + "\n")
         shutil.rmtree(tmp, ignore_errors=True)
     return workdir, wav
